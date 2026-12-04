@@ -1,0 +1,8 @@
+target/
+.idea/
+.vscode/
+.env
+*.log
+node_modules/
+frontend/dist/
+plan.md
