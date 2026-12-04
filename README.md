@@ -1,30 +1,30 @@
 # Banking Transaction Processing System
 
-## Prerequisites
+## Start PostgreSQL
 
-- Docker Desktop
-- JDK 17+ (23 is fine)
-- Maven 3.10+
+Prerequisite: Docker Desktop.
 
-## Database
-
-Copy `.env.example` to `.env` and set `POSTGRES_PASSWORD`.
+Copy `.env.example` to `.env`, then set the database name, user, and password. PostgreSQL is exposed on host port `5432` by default.
 
 ```powershell
+Copy-Item .env.example .env
 docker compose up -d
 ```
 
-First startup loads `db/schema.sql` and `db/seed.sql` (20 customers, 100 accounts). `ACC1001` is ACTIVE with balance 10000. `ACC1094` is CLOSED, `ACC1095` is FROZEN, `ACC1096` to `ACC1100` are INACTIVE.
+On first startup with an empty volume, Compose loads `db/schema.sql` and `db/seed.sql`. The seed creates 20 customers and 100 accounts; `ACC1001` starts active with a balance of `51000.00`.
 
-Those scripts run only when the data volume is empty. To load them again:
-
-```powershell
-docker compose down -v
-docker compose up -d
-```
-
-Connect with the user and database from `.env`:
+Connect using the values configured in the container:
 
 ```powershell
-docker compose exec postgres psql -U banking -d banking
+docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 ```
+
+In `psql`, verify the seed:
+
+```sql
+SELECT count(*) FROM customer;
+SELECT count(*) FROM account;
+SELECT account_id, balance, status FROM account WHERE account_id = 'ACC1001';
+```
+
+The schema and seed scripts run only when the `pgdata` volume is empty.

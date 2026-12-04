@@ -6,3 +6,5 @@ target/
 node_modules/
 frontend/dist/
 plan.md
+*.iml
+.DS_Store
