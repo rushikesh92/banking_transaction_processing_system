@@ -21,11 +21,20 @@ public class TransactionRepository {
     }
 
     public boolean claim(TransactionRequest request) {
+        return insert(request, TransactionStatus.PROCESSING, null);
+    }
+
+    public boolean claimFailed(TransactionRequest request, ReasonCode reasonCode) {
+        return insert(request, TransactionStatus.FAILED, reasonCode);
+    }
+
+    private boolean insert(TransactionRequest request, TransactionStatus status, ReasonCode reasonCode) {
         int rows = jdbc.update("""
                         INSERT INTO transactions
                             (transaction_id, type, channel, source_account, destination_account,
-                             amount, status, initiated_by, created_at)
-                        VALUES (?, ?, ?, ?, ?, ?, 'PROCESSING', ?, now())
+                             amount, status, reason_code, initiated_by, created_at, completed_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now(),
+                                CASE WHEN CAST(? AS VARCHAR) = 'PROCESSING' THEN NULL ELSE now() END)
                         ON CONFLICT (transaction_id) DO NOTHING
                         """,
                 request.transactionId(),
@@ -34,7 +43,10 @@ public class TransactionRepository {
                 request.sourceAccount(),
                 request.destinationAccount(),
                 storableAmount(request.amount()),
-                request.initiatedBy());
+                status.name(),
+                reasonCode == null ? null : reasonCode.name(),
+                request.initiatedBy(),
+                status.name());
         return rows == 1;
     }
 

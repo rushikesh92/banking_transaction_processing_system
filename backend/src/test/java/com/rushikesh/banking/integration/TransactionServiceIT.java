@@ -19,6 +19,7 @@ import java.math.BigDecimal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+// sequential scenarios; concurrency behavior is covered by dedicated integration tests.
 class TransactionServiceIT extends PostgresTestBase {
 
     @Autowired

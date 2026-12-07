@@ -7,7 +7,7 @@ public enum ReasonCode {
     ACCOUNT_INACTIVE(ErrorCategory.BUSINESS_RULE),
     INSUFFICIENT_BALANCE(ErrorCategory.BUSINESS_RULE),
     SAME_ACCOUNT(ErrorCategory.BUSINESS_RULE),
-    // technical failures are recorded with FAILED outcomes.
+    // technical failures are classified by TransactionFailures and recorded as FAILED.
     DB_ERROR(ErrorCategory.DATABASE),
     DEADLOCK_RETRIES_EXHAUSTED(ErrorCategory.DATABASE),
     TIMEOUT(ErrorCategory.TIMEOUT);
