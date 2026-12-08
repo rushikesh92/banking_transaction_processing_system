@@ -4,7 +4,7 @@ import com.rushikesh.banking.domain.ReasonCode;
 import com.rushikesh.banking.domain.TransactionRequest;
 import com.rushikesh.banking.domain.TransactionResult;
 import com.rushikesh.banking.domain.TransactionStatus;
-import com.rushikesh.banking.service.TransactionService;
+import com.rushikesh.banking.service.TransactionProcessor;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -21,18 +21,18 @@ class ParallelDuplicateIT extends PostgresTestBase {
     private static final int ROUNDS = 20;
 
     @Autowired
-    private TransactionService service;
+    private TransactionProcessor processor;
 
     private List<TransactionResult> submitSameRequestInParallel(TransactionRequest request) throws Exception {
         List<Callable<TransactionResult>> tasks = new ArrayList<>();
         for (int i = 0; i < THREADS; i++) {
-            tasks.add(() -> service.process(request));
+            tasks.add(() -> processor.process(request));
         }
         return ConcurrentRunner.runTogether(tasks);
     }
 
     @Test
-    void t5_twentyParallelCopiesOfOneDeposit_moveMoneyOnce() throws Exception {
+    void twentyParallelCopiesOfOneDeposit_moveMoneyOnce() throws Exception {
         createAccount("ACC1", "1000.00");
 
         for (int round = 1; round <= ROUNDS; round++) {

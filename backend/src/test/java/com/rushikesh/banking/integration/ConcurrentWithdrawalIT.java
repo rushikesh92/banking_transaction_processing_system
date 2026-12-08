@@ -4,7 +4,7 @@ import com.rushikesh.banking.domain.ReasonCode;
 import com.rushikesh.banking.domain.TransactionRequest;
 import com.rushikesh.banking.domain.TransactionResult;
 import com.rushikesh.banking.domain.TransactionStatus;
-import com.rushikesh.banking.service.TransactionService;
+import com.rushikesh.banking.service.TransactionProcessor;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -20,21 +20,21 @@ class ConcurrentWithdrawalIT extends PostgresTestBase {
     private static final int RACE_ITERATIONS = 100;
 
     @Autowired
-    private TransactionService service;
+    private TransactionProcessor processor;
 
     private static BigDecimal bd(String value) {
         return new BigDecimal(value);
     }
 
     @Test
-    void t3_twoCompetingWithdrawalsOnOneAccount_exactlyOneSucceeds() throws Exception {
+    void twoCompetingWithdrawalsOnOneAccount_exactlyOneSucceeds() throws Exception {
         for (int i = 1; i <= RACE_ITERATIONS; i++) {
             String account = "RACE-" + i;
             createAccount(account, "10000.00");
 
             List<Callable<TransactionResult>> tasks = List.of(
-                    () -> service.process(TransactionRequest.withdrawal(account + "-7000", account, bd("7000"))),
-                    () -> service.process(TransactionRequest.withdrawal(account + "-5000", account, bd("5000"))));
+                    () -> processor.process(TransactionRequest.withdrawal(account + "-7000", account, bd("7000"))),
+                    () -> processor.process(TransactionRequest.withdrawal(account + "-5000", account, bd("5000"))));
             List<TransactionResult> results = ConcurrentRunner.runTogether(tasks);
 
             List<TransactionResult> successes = results.stream()
@@ -44,7 +44,6 @@ class ConcurrentWithdrawalIT extends PostgresTestBase {
             assertThat(successes).as("successes in iteration %d", i).hasSize(1);
             assertThat(rejections).as("rejections in iteration %d", i).hasSize(1);
             assertThat(rejections.get(0).reasonCode()).isEqualTo(ReasonCode.INSUFFICIENT_BALANCE);
-
             BigDecimal expected = successes.get(0).transactionId().endsWith("-7000") ? bd("3000.00") : bd("5000.00");
             assertThat(balanceOf(account)).as("balance in iteration %d", i).isEqualByComparingTo(expected);
         }
@@ -52,13 +51,13 @@ class ConcurrentWithdrawalIT extends PostgresTestBase {
     }
 
     @Test
-    void t15_fiftyThreadsWithdraw300From10000_exactly33Succeed() throws Exception {
+    void fiftyThreadsWithdraw300From10000_exactly33Succeed() throws Exception {
         createAccount("HOT", "10000.00");
 
         List<Callable<TransactionResult>> tasks = new ArrayList<>();
         for (int i = 1; i <= 50; i++) {
             String id = "HOT-" + i;
-            tasks.add(() -> service.process(TransactionRequest.withdrawal(id, "HOT", bd("300"))));
+            tasks.add(() -> processor.process(TransactionRequest.withdrawal(id, "HOT", bd("300"))));
         }
         List<TransactionResult> results = ConcurrentRunner.runTogether(tasks);
 

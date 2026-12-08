@@ -3,6 +3,7 @@ package com.rushikesh.banking.integration;
 import com.rushikesh.banking.domain.TransactionRequest;
 import com.rushikesh.banking.domain.TransactionResult;
 import com.rushikesh.banking.domain.TransactionStatus;
+import com.rushikesh.banking.service.TransactionProcessor;
 import com.rushikesh.banking.service.TransactionService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,8 +22,11 @@ class TransferDeadlockIT extends PostgresTestBase {
     @Autowired
     private TransactionService service;
 
+    @Autowired
+    private TransactionProcessor processor;
+
     @Test
-    void t7_opposingTransfers_neverDeadlockAndConserveMoney() throws Exception {
+    void opposingTransfers_neverDeadlockAndConserveMoney() throws Exception {
         createAccount("ACC-A", "1000000.00");
         createAccount("ACC-B", "1000000.00");
         BigDecimal totalBefore = totalBalance();
@@ -32,8 +36,8 @@ class TransferDeadlockIT extends PostgresTestBase {
         for (int i = 1; i <= EACH_WAY; i++) {
             String ab = "AB-" + i;
             String ba = "BA-" + i;
-            tasks.add(() -> service.process(TransactionRequest.transfer(ab, "ACC-A", "ACC-B", new BigDecimal("10"))));
-            tasks.add(() -> service.process(TransactionRequest.transfer(ba, "ACC-B", "ACC-A", new BigDecimal("7"))));
+            tasks.add(() -> processor.process(TransactionRequest.transfer(ab, "ACC-A", "ACC-B", new BigDecimal("10"))));
+            tasks.add(() -> processor.process(TransactionRequest.transfer(ba, "ACC-B", "ACC-A", new BigDecimal("7"))));
         }
         List<TransactionResult> results = ConcurrentRunner.runTogether(tasks);
 
@@ -41,7 +45,6 @@ class TransferDeadlockIT extends PostgresTestBase {
         assertThat(service.deadlockRetryCount() - retriesBefore).as("deadlock retries").isZero();
         assertThat(count("SELECT count(*) FROM failed_transaction")).isZero();
         assertThat(totalBalance()).isEqualByComparingTo(totalBefore);
-
         assertThat(balanceOf("ACC-A")).isEqualByComparingTo("999400.00");
         assertThat(balanceOf("ACC-B")).isEqualByComparingTo("1000600.00");
         assertInvariants();
