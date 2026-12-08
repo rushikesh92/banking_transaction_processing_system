@@ -1,6 +1,7 @@
 package com.rushikesh.banking.integration;
 
 import com.rushikesh.banking.domain.AccountStatus;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -25,9 +26,29 @@ public abstract class DbTestSupport {
                 Long.class);
     }
 
-    protected void createAccount(String accountId, String balance, AccountStatus status) {
+    @AfterEach
+    void removeInjectedFailure() {
+        jdbc.execute("DROP TRIGGER IF EXISTS trg_test_fail_success_audit ON transaction_audit");
+        jdbc.execute("DROP FUNCTION IF EXISTS test_fail_success_audit()");
+    }
+
+    protected long createCustomer(String email) {
+        return jdbc.queryForObject(
+                "INSERT INTO customer (name, email) VALUES ('Another Customer', ?) RETURNING customer_id",
+                Long.class, email);
+    }
+
+    protected void createAccount(String accountId, String balance, AccountStatus status, long ownerId) {
         jdbc.update("INSERT INTO account (account_id, customer_id, balance, status) VALUES (?, ?, ?, ?)",
-                accountId, customerId, new BigDecimal(balance), status.name());
+                accountId, ownerId, new BigDecimal(balance), status.name());
+    }
+
+    protected void createAccount(String accountId, String balance, AccountStatus status) {
+        createAccount(accountId, balance, status, customerId);
+    }
+
+    protected void createAccount(String accountId, String balance, long ownerId) {
+        createAccount(accountId, balance, AccountStatus.ACTIVE, ownerId);
     }
 
     protected void createAccount(String accountId, String balance) {
@@ -39,6 +60,21 @@ public abstract class DbTestSupport {
                 "INSERT INTO app_user (username, password_hash, role, customer_id) "
                         + "VALUES (?, 'not-a-real-hash', 'CUSTOMER', ?) RETURNING user_id",
                 Long.class, username, customerId);
+    }
+
+    protected long createUser(String username, String passwordHash, String role, Long ownerId) {
+        return jdbc.queryForObject(
+                "INSERT INTO app_user (username, password_hash, role, customer_id) VALUES (?, ?, ?, ?) RETURNING user_id",
+                Long.class, username, passwordHash, role, ownerId);
+    }
+
+    protected void failTheSuccessAuditInsert() {
+        removeInjectedFailure();
+        jdbc.execute("CREATE FUNCTION test_fail_success_audit() RETURNS trigger AS $$ BEGIN "
+                + "IF NEW.outcome = 'SUCCESS' THEN RAISE EXCEPTION 'injected failure'; END IF; "
+                + "RETURN NEW; END $$ LANGUAGE plpgsql");
+        jdbc.execute("CREATE TRIGGER trg_test_fail_success_audit BEFORE INSERT ON transaction_audit "
+                + "FOR EACH ROW EXECUTE FUNCTION test_fail_success_audit()");
     }
 
     protected BigDecimal balanceOf(String accountId) {

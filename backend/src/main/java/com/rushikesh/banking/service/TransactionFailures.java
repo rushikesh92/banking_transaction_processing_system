@@ -8,7 +8,9 @@ import java.sql.SQLTimeoutException;
 import java.sql.SQLTransientConnectionException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 public final class TransactionFailures {
 
@@ -58,6 +60,19 @@ public final class TransactionFailures {
                 onRetry.run();
             }
         }
+    }
+
+    public static String describe(Throwable failure) {
+        List<Throwable> chain = causeChain(failure);
+        String classes = chain.stream().map(t -> t.getClass().getSimpleName()).collect(Collectors.joining(" <- "));
+        String sqlState = chain.stream()
+                .filter(t -> t instanceof SQLException)
+                .map(t -> ((SQLException) t).getSQLState())
+                .filter(Objects::nonNull)
+                .findFirst()
+                .map(state -> " (SQLState " + state + ")")
+                .orElse("");
+        return classes + sqlState;
     }
 
     private static boolean hasSqlState(Throwable t, String sqlState) {

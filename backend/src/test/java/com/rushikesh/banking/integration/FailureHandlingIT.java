@@ -6,7 +6,6 @@ import com.rushikesh.banking.domain.TransactionResult;
 import com.rushikesh.banking.domain.TransactionStatus;
 import com.rushikesh.banking.service.TransactionFailures;
 import com.rushikesh.banking.service.TransactionService;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -28,23 +27,8 @@ class FailureHandlingIT extends PostgresTestBase {
     @Autowired
     private PlatformTransactionManager transactionManager;
 
-    @AfterEach
-    void removeInjectedFailure() {
-        jdbc.execute("DROP TRIGGER IF EXISTS trg_test_fail_success_audit ON transaction_audit");
-        jdbc.execute("DROP FUNCTION IF EXISTS test_fail_success_audit()");
-    }
-
-    private void failTheSuccessAuditInsert() {
-        removeInjectedFailure();
-        jdbc.execute("CREATE FUNCTION test_fail_success_audit() RETURNS trigger AS $$ BEGIN "
-                + "IF NEW.outcome = 'SUCCESS' THEN RAISE EXCEPTION 'injected failure'; END IF; "
-                + "RETURN NEW; END $$ LANGUAGE plpgsql");
-        jdbc.execute("CREATE TRIGGER trg_test_fail_success_audit BEFORE INSERT ON transaction_audit "
-                + "FOR EACH ROW EXECUTE FUNCTION test_fail_success_audit()");
-    }
-
     @Test
-    void t8_failureAfterTheDebit_rollsBackAndRecordsFailed() {
+    void failureAfterTheDebit_rollsBackAndRecordsFailed() {
         createAccount("ACC1", "1000.00");
         failTheSuccessAuditInsert();
 
@@ -79,7 +63,7 @@ class FailureHandlingIT extends PostgresTestBase {
     }
 
     @Test
-    void a5_retryingAFailedTransactionIdIsNotReprocessed() {
+    void retryingAFailedTransactionIdIsNotReprocessed() {
         createAccount("ACC1", "1000.00");
         failTheSuccessAuditInsert();
         service.process(TransactionRequest.withdrawal("TX-1", "ACC1", new BigDecimal("300")));
@@ -109,7 +93,6 @@ class FailureHandlingIT extends PostgresTestBase {
 
     @Test
     void aRealPostgresDeadlock_isRecognisedByTheRetryClassifier() throws Exception {
-
         createAccount("DL-A", "100.00");
         createAccount("DL-B", "100.00");
         TransactionTemplate template = new TransactionTemplate(transactionManager);

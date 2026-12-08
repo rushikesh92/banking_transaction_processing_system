@@ -1,5 +1,15 @@
 package com.rushikesh.banking.unit;
 
+import java.math.BigDecimal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
 import com.rushikesh.banking.domain.Account;
 import com.rushikesh.banking.domain.AccountStatus;
 import com.rushikesh.banking.domain.Channel;
@@ -8,16 +18,6 @@ import com.rushikesh.banking.domain.TransactionRequest;
 import com.rushikesh.banking.domain.TransactionType;
 import com.rushikesh.banking.exception.BankingException;
 import com.rushikesh.banking.service.TransactionValidator;
-import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
-
-import java.math.BigDecimal;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.assertj.core.api.Assertions.catchThrowable;
 
 class TransactionValidatorTest {
 
@@ -50,7 +50,7 @@ class TransactionValidatorTest {
 
     @Test
     void rejectsAmountThatDoesNotFitNumeric19() {
-        assertReason(() -> validator.validateAmount(new BigDecimal("100000000000000000.00")), // 18 integer digits
+        assertReason(() -> validator.validateAmount(new BigDecimal("100000000000000000.00")),
                 ReasonCode.INVALID_AMOUNT);
     }
 
@@ -83,25 +83,25 @@ class TransactionValidatorTest {
 
     @Test
     void shapeRejectsMissingType() {
-        TransactionRequest request = new TransactionRequest("T1", null, Channel.BRANCH, null, "ACC1", BigDecimal.TEN, null);
+        TransactionRequest request = new TransactionRequest("TX-1", null, Channel.BRANCH, null, "ACC1", BigDecimal.TEN, null);
         assertReason(() -> validator.validateShape(request), ReasonCode.INVALID_REQUEST);
     }
 
     @Test
     void shapeRejectsMissingChannel() {
-        TransactionRequest request = TransactionRequest.deposit("T1", "ACC1", BigDecimal.TEN).withChannel(null);
+        TransactionRequest request = TransactionRequest.deposit("TX-1", "ACC1", BigDecimal.TEN).withChannel(null);
         assertReason(() -> validator.validateShape(request), ReasonCode.INVALID_REQUEST);
     }
 
     @Test
     void shapeRejectsTooLongAccountId() {
-        TransactionRequest request = TransactionRequest.deposit("T1", "A".repeat(21), BigDecimal.TEN);
+        TransactionRequest request = TransactionRequest.deposit("TX-1", "A".repeat(21), BigDecimal.TEN);
         assertReason(() -> validator.validateShape(request), ReasonCode.INVALID_REQUEST);
     }
 
     @Test
     void shapeAcceptsBadAmountBecauseItMustBeRecordedAsRejected() {
-        TransactionRequest request = TransactionRequest.deposit("T1", "ACC1", new BigDecimal("-5"));
+        TransactionRequest request = TransactionRequest.deposit("TX-1", "ACC1", new BigDecimal("-5"));
         assertThatCode(() -> validator.validateShape(request)).doesNotThrowAnyException();
     }
 
@@ -109,7 +109,7 @@ class TransactionValidatorTest {
 
     @Test
     void depositNeedsOnlyDestination() {
-        assertThatCode(() -> validator.validateRules(TransactionRequest.deposit("T1", "ACC1", BigDecimal.TEN)))
+        assertThatCode(() -> validator.validateRules(TransactionRequest.deposit("TX-1", "ACC1", BigDecimal.TEN)))
                 .doesNotThrowAnyException();
         assertReason(() -> validator.validateRules(request(TransactionType.DEPOSIT, "ACC2", "ACC1")),
                 ReasonCode.INVALID_REQUEST);
@@ -119,7 +119,7 @@ class TransactionValidatorTest {
 
     @Test
     void withdrawalNeedsOnlySource() {
-        assertThatCode(() -> validator.validateRules(TransactionRequest.withdrawal("T1", "ACC1", BigDecimal.TEN)))
+        assertThatCode(() -> validator.validateRules(TransactionRequest.withdrawal("TX-1", "ACC1", BigDecimal.TEN)))
                 .doesNotThrowAnyException();
         assertReason(() -> validator.validateRules(request(TransactionType.WITHDRAWAL, "ACC1", "ACC2")),
                 ReasonCode.INVALID_REQUEST);
@@ -129,9 +129,9 @@ class TransactionValidatorTest {
 
     @Test
     void transferNeedsTwoDifferentAccounts() {
-        assertThatCode(() -> validator.validateRules(TransactionRequest.transfer("T1", "ACC1", "ACC2", BigDecimal.TEN)))
+        assertThatCode(() -> validator.validateRules(TransactionRequest.transfer("TX-1", "ACC1", "ACC2", BigDecimal.TEN)))
                 .doesNotThrowAnyException();
-        assertReason(() -> validator.validateRules(TransactionRequest.transfer("T1", "ACC1", "ACC1", BigDecimal.TEN)),
+        assertReason(() -> validator.validateRules(TransactionRequest.transfer("TX-1", "ACC1", "ACC1", BigDecimal.TEN)),
                 ReasonCode.SAME_ACCOUNT);
         assertReason(() -> validator.validateRules(request(TransactionType.TRANSFER, "ACC1", null)),
                 ReasonCode.INVALID_REQUEST);
@@ -141,7 +141,7 @@ class TransactionValidatorTest {
 
     @Test
     void blankAccountIdsAreTreatedAsMissing() {
-        TransactionRequest request = new TransactionRequest("T1", TransactionType.DEPOSIT, Channel.BRANCH, "  ", "ACC1", BigDecimal.TEN, null);
+        TransactionRequest request = new TransactionRequest("TX-1", TransactionType.DEPOSIT, Channel.BRANCH, "  ", "ACC1", BigDecimal.TEN, null);
         assertThat(request.sourceAccount()).isNull();
         assertThatCode(() -> validator.validateRules(request)).doesNotThrowAnyException();
     }
@@ -173,7 +173,7 @@ class TransactionValidatorTest {
     // test helpers
 
     private static TransactionRequest request(TransactionType type, String source, String destination) {
-        return new TransactionRequest("T1", type, Channel.BRANCH, source, destination, BigDecimal.TEN, null);
+        return new TransactionRequest("TX-1", type, Channel.BRANCH, source, destination, BigDecimal.TEN, null);
     }
 
     private static void assertReason(ThrowingCallable call, ReasonCode expected) {

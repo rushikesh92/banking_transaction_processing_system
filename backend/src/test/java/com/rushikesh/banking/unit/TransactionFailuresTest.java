@@ -1,5 +1,10 @@
 package com.rushikesh.banking.unit;
 
+import com.rushikesh.banking.domain.ReasonCode;
+import com.rushikesh.banking.service.TransactionFailures;
+import org.junit.jupiter.api.Test;
+import org.springframework.dao.DeadlockLoserDataAccessException;
+
 import java.sql.SQLException;
 import java.sql.SQLTimeoutException;
 import java.sql.SQLTransientConnectionException;
@@ -7,11 +12,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import org.junit.jupiter.api.Test;
-import org.springframework.dao.DeadlockLoserDataAccessException;
-
-import com.rushikesh.banking.domain.ReasonCode;
-import com.rushikesh.banking.service.TransactionFailures;
 
 class TransactionFailuresTest {
 
@@ -47,6 +47,17 @@ class TransactionFailuresTest {
         assertThat(TransactionFailures.classify(new RuntimeException(new SQLException("fk", "23503"))))
                 .isEqualTo(ReasonCode.DB_ERROR);
         assertThat(TransactionFailures.classify(new IllegalStateException("bug"))).isEqualTo(ReasonCode.DB_ERROR);
+    }
+
+    @Test
+    void describeListsClassesAndSqlStateButNeverTheMessage() {
+        SQLException root = new SQLException("row (ACC1, 12345.67) violates check", "23514");
+        RuntimeException failure = new RuntimeException("wrapper with 12345.67", root);
+
+        String description = TransactionFailures.describe(failure);
+
+        assertThat(description).isEqualTo("RuntimeException <- SQLException (SQLState 23514)");
+        assertThat(description).doesNotContain("12345.67");
     }
 
     @Test

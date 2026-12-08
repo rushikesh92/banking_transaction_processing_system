@@ -7,6 +7,7 @@ import com.rushikesh.banking.domain.TransactionResult;
 import com.rushikesh.banking.domain.TransactionStatus;
 import com.rushikesh.banking.exception.AccountNotFoundException;
 import com.rushikesh.banking.exception.BankingException;
+import com.rushikesh.banking.logging.LogContext;
 import com.rushikesh.banking.repository.AccountRepository;
 import com.rushikesh.banking.repository.AuditRepository;
 import com.rushikesh.banking.repository.FailedTransactionRepository;
@@ -62,12 +63,18 @@ public class TransactionService {
     public TransactionResult process(TransactionRequest request) {
         validator.validateShape(request);
         long startNanos = System.nanoTime();
-        try {
-            return TransactionFailures.retryOnDeadlock(MAX_DEADLOCK_RETRIES, deadlockRetries::increment,
-                    () -> Objects.requireNonNull(
-                            tx.execute(status -> processInTransaction(request, startNanos))));
-        } catch (RuntimeException technicalFailure) {
-            return recordFailure(request, technicalFailure, startNanos);
+        try (LogContext logContext = LogContext.of(request)) {
+            TransactionResult result;
+            try {
+                result = TransactionFailures.retryOnDeadlock(MAX_DEADLOCK_RETRIES, this::onDeadlockRetry,
+                        () -> Objects.requireNonNull(
+                                tx.execute(status -> processInTransaction(request, startNanos))));
+            } catch (RuntimeException technicalFailure) {
+                result = recordFailure(request, technicalFailure, startNanos);
+                logContext.put(LogContext.EXCEPTION, technicalFailure.getClass().getSimpleName());
+            }
+            logOutcome(logContext, result, startNanos);
+            return result;
         }
     }
 
@@ -75,27 +82,54 @@ public class TransactionService {
         return deadlockRetries.sum();
     }
 
+    private void onDeadlockRetry() {
+        deadlockRetries.increment();
+        log.warn("Deadlock detected, retrying transaction");
+    }
+
+    private void logOutcome(LogContext logContext, TransactionResult result, long startNanos) {
+        logContext.put(LogContext.RESULT, result.duplicate() ? "DUPLICATE" : result.status())
+                .put(LogContext.DURATION_MS, elapsedMs(startNanos));
+        if (result.reasonCode() != null) {
+            logContext.reason(result.reasonCode());
+        }
+        if (result.duplicate()) {
+            log.info("Duplicate transaction ignored");
+            return;
+        }
+        switch (result.status()) {
+            case SUCCESS -> log.info("Transaction completed");
+            case REJECTED -> log.warn("Transaction rejected");
+            case FAILED -> log.error("Transaction failed");
+            default -> { }
+        }
+    }
+
     private TransactionResult processInTransaction(TransactionRequest request, long startNanos) {
         String id = request.transactionId();
 
         if (!transactions.claim(request)) {
+            log.debug("Transaction ID already used");
             return handleDuplicate(id, startNanos);
         }
+        log.debug("Transaction claimed");
 
         try {
             validator.validateRules(request);
+            log.debug("Request rules passed");
             BigDecimal amount = request.amount().setScale(2, RoundingMode.UNNECESSARY);
             switch (request.type()) {
                 case DEPOSIT -> deposit(request.destinationAccount(), amount);
                 case WITHDRAWAL -> withdraw(request.sourceAccount(), amount);
                 case TRANSFER -> transfer(request.sourceAccount(), request.destinationAccount(), amount);
             }
-
+            log.debug("Balances updated");
             transactions.markSuccess(id);
             audit.insert(id, EVENT_PROCESSED, TransactionStatus.SUCCESS.name(),
                     Thread.currentThread().getName(), elapsedMs(startNanos), "OK");
             return TransactionResult.success(id, request.initiatedBy());
         } catch (BankingException e) {
+            log.debug("Business rule violated: {}", e.getReasonCode());
             transactions.markRejected(id, e.getReasonCode());
             failedTransactions.insert(id, e.getErrorCategory(), e.getReasonCode(), e.getMessage());
             audit.insert(id, EVENT_PROCESSED, TransactionStatus.REJECTED.name(),
@@ -106,7 +140,7 @@ public class TransactionService {
 
     private TransactionResult recordFailure(TransactionRequest request, RuntimeException cause, long startNanos) {
         ReasonCode code = TransactionFailures.classify(cause);
-        log.error("Transaction {} failed technically ({}): {}", request.transactionId(), code, cause.toString(), cause);
+        log.debug("Technical failure: {}", TransactionFailures.describe(cause));
         try {
             return Objects.requireNonNull(tx.execute(status -> writeFailure(request, code, startNanos)));
         } catch (RuntimeException cannotRecord) {
@@ -157,7 +191,6 @@ public class TransactionService {
     }
 
     private void transfer(String sourceId, String destinationId, BigDecimal amount) {
-        // acquire account locks in sorted order to prevent transfer deadlocks.
         List<String> lockOrder = Stream.of(sourceId, destinationId).sorted().toList();
         Map<String, Account> locked = new HashMap<>();
         for (String accountId : lockOrder) {
@@ -172,6 +205,7 @@ public class TransactionService {
         if (destination == null) {
             throw new AccountNotFoundException(destinationId);
         }
+        log.debug("Accounts locked in order {}", lockOrder);
         validator.requireActive(source);
         validator.requireActive(destination);
         validator.requireSufficientFunds(source, amount);
