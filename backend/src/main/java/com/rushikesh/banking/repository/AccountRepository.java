@@ -7,6 +7,7 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -33,6 +34,17 @@ public class AccountRepository {
 
     public Optional<Account> findByIdForUpdate(String accountId) {
         return jdbc.query(SELECT + " FOR UPDATE", MAPPER, accountId).stream().findFirst();
+    }
+
+    public Optional<Long> findOwnerId(String accountId) {
+        return jdbc.query("SELECT customer_id FROM account WHERE account_id = ?",
+                (rs, rowNum) -> rs.getLong("customer_id"), accountId).stream().findFirst();
+    }
+
+    public List<Account> findByCustomerId(long customerId) {
+        return jdbc.query(
+                "SELECT account_id, customer_id, balance, status FROM account WHERE customer_id = ? ORDER BY account_id",
+                MAPPER, customerId);
     }
 
     public void applyDelta(String accountId, BigDecimal delta) {

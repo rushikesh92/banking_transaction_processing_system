@@ -15,7 +15,6 @@ public abstract class PostgresTestBase extends DbTestSupport {
     private static final PostgreSQLContainer<?> POSTGRES = EXTERNAL_URL != null ? null : startContainer();
 
     private static PostgreSQLContainer<?> startContainer() {
-        // tests run from backend/, so load the shared schema from the repository root.
         String schema = Path.of("..", "db", "schema.sql").toAbsolutePath().normalize().toString();
         PostgreSQLContainer<?> container = new PostgreSQLContainer<>("postgres:16")
                 .withDatabaseName("banking_test")
@@ -29,6 +28,7 @@ public abstract class PostgresTestBase extends DbTestSupport {
 
     @DynamicPropertySource
     static void datasource(DynamicPropertyRegistry registry) {
+        registry.add("app.security.jwt-secret", () -> "integration-test-secret-0123456789-abcdefghij");
         if (POSTGRES != null) {
             registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
             registry.add("spring.datasource.username", POSTGRES::getUsername);

@@ -19,7 +19,6 @@ import java.math.BigDecimal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// sequential scenarios; concurrency behavior is covered by dedicated integration tests.
 class TransactionServiceIT extends PostgresTestBase {
 
     @Autowired
@@ -28,8 +27,6 @@ class TransactionServiceIT extends PostgresTestBase {
     private static BigDecimal bd(String value) {
         return new BigDecimal(value);
     }
-
-    // deposits, withdrawals, and transfers
 
     @Test
     void depositIncreasesBalanceAndWritesAudit() {
@@ -93,8 +90,6 @@ class TransactionServiceIT extends PostgresTestBase {
         assertThat(result.status()).isEqualTo(TransactionStatus.SUCCESS);
         assertThat(balanceOf("ACC1")).isEqualByComparingTo("10.50");
     }
-
-    // rejections are recorded
 
     @Test
     void insufficientFundsIsRejectedRecordedAndChangesNothing() {
@@ -262,8 +257,6 @@ class TransactionServiceIT extends PostgresTestBase {
         assertThat(count("SELECT count(*) FROM transactions")).isZero();
     }
 
-    // channel and initiator are recorded
-
     @Test
     void channelAndInitiatorAreStoredOnTheTransaction() {
         createAccount("ACC1", "1000.00");
@@ -300,7 +293,6 @@ class TransactionServiceIT extends PostgresTestBase {
 
     @Test
     void duplicateResultCarriesTheOriginalInitiatorNotTheCaller() {
-        // the service must preserve the original initiator for duplicate requests.
         createAccount("ACC1", "1000.00");
         long original = createCustomerUser("cust-a");
         long other = createCustomerUser("cust-b");
@@ -314,8 +306,6 @@ class TransactionServiceIT extends PostgresTestBase {
         assertThat(balanceOf("ACC1")).isEqualByComparingTo("1010.00");
     }
 
-    // idempotency
-
     @Test
     void repeatedTransactionIdMovesMoneyOnlyOnce() {
         createAccount("ACC1", "1000.00");
@@ -326,8 +316,8 @@ class TransactionServiceIT extends PostgresTestBase {
 
         assertThat(first.duplicate()).isFalse();
         assertThat(second.duplicate()).isTrue();
-        assertThat(second.status()).isEqualTo(TransactionStatus.SUCCESS);       // original outcome returned
-        assertThat(balanceOf("ACC1")).isEqualByComparingTo("1100.00");           // changed once
+        assertThat(second.status()).isEqualTo(TransactionStatus.SUCCESS);
+        assertThat(balanceOf("ACC1")).isEqualByComparingTo("1100.00");
         assertThat(count("SELECT count(*) FROM transactions WHERE transaction_id = 'TX-1'")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM transaction_audit WHERE transaction_id = 'TX-1' "
                 + "AND event_type = 'DUPLICATE_IGNORED'")).isEqualTo(1);
@@ -348,7 +338,6 @@ class TransactionServiceIT extends PostgresTestBase {
 
     @Test
     void sameIdWithDifferentPayloadReturnsOriginalOutcome() {
-        // decision A11: the payload of a repeated ID is ignored.
         createAccount("ACC1", "1000.00");
         service.process(TransactionRequest.deposit("TX-1", "ACC1", bd("100")));
 
@@ -360,7 +349,6 @@ class TransactionServiceIT extends PostgresTestBase {
 
     @Test
     void databaseRefusesDuplicateTransactionIdOnItsOwn() {
-        // t6: the UNIQUE/PK layer of idempotency, with the application out of the picture.
         createAccount("ACC1", "100.00");
         service.process(TransactionRequest.deposit("TX-1", "ACC1", bd("10")));
 
@@ -369,8 +357,6 @@ class TransactionServiceIT extends PostgresTestBase {
                         + "VALUES ('TX-1', 'DEPOSIT', 'BRANCH', 'ACC1', 10, 'PROCESSING')"))
                 .isInstanceOf(DuplicateKeyException.class);
     }
-
-    // database constraints
 
     @Test
     void databaseRefusesNegativeBalanceEvenIfServiceLogicWereWrong() {
@@ -383,7 +369,6 @@ class TransactionServiceIT extends PostgresTestBase {
 
     @Test
     void databaseRefusesASuccessRowWithAnInvalidShape() {
-        // ck_success_shape: a SUCCESS deposit needs a positive amount and a destination only.
         assertThatThrownBy(() -> jdbc.update(
                 "INSERT INTO transactions (transaction_id, type, channel, destination_account, amount, status) "
                         + "VALUES ('BAD-1', 'DEPOSIT', 'BRANCH', 'ACC1', NULL, 'SUCCESS')"))
@@ -396,7 +381,6 @@ class TransactionServiceIT extends PostgresTestBase {
 
     @Test
     void databaseStoresMalformedRequestsAsReceivedWhenNotSuccess() {
-        // the shape rule applies only to SUCCESS, so malformed PROCESSING / REJECTED rows are storable.
         jdbc.update("INSERT INTO transactions (transaction_id, type, channel, source_account, destination_account, amount, status) "
                 + "VALUES ('OK-1', 'DEPOSIT', 'BRANCH', 'X', 'Y', NULL, 'PROCESSING')");
         jdbc.update("INSERT INTO transactions (transaction_id, type, channel, amount, status, reason_code) "
@@ -427,7 +411,6 @@ class TransactionServiceIT extends PostgresTestBase {
 
     @Test
     void appUserRoleMustMatchCustomerLink() {
-        // customer without a customer and admin with one are both refused.
         assertThatThrownBy(() -> jdbc.update(
                 "INSERT INTO app_user (username, password_hash, role, customer_id) VALUES ('c1', 'h', 'CUSTOMER', NULL)"))
                 .isInstanceOf(DataIntegrityViolationException.class);
@@ -437,6 +420,12 @@ class TransactionServiceIT extends PostgresTestBase {
                 .isInstanceOf(DataIntegrityViolationException.class);
         jdbc.update("INSERT INTO app_user (username, password_hash, role, customer_id) VALUES ('a2', 'h', 'ADMIN', NULL)");
         assertThat(count("SELECT count(*) FROM app_user")).isEqualTo(1);
+    }
+
+    @Test
+    void auditTrailLookupIsIndexed() {
+        assertThat(count("SELECT count(*) FROM pg_indexes WHERE tablename = 'transaction_audit' "
+                + "AND indexname = 'ix_audit_txn'")).isEqualTo(1);
     }
 
     @Test
